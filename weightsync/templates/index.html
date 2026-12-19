@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>scale2zwift</title>
+<title>weightsync</title>
 <style>
   :root {
     --bg: #f5f6f8; --card: #fff; --text: #1d2026; --muted: #667085; --border: #e3e6eb;
@@ -28,7 +28,7 @@
   .label { color: var(--muted); font-size: 13px; }
   .value { font-size: 20px; font-weight: 600; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input { font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+  input, select { font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
           background: var(--bg); color: var(--text); min-width: 0; flex: 1 1 180px; }
   input[type=number] { flex: 0 0 90px; }
   button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border);
@@ -49,8 +49,8 @@
 </head>
 <body>
 <main>
-  <h1>scale2zwift</h1>
-  <p class="sub">Copies weigh-ins from your Garmin scale to your Zwift profile.</p>
+  <h1>weightsync</h1>
+  <p class="sub">Copies weigh-ins from your Garmin scale to your Zwift profile and Dreeve.</p>
 
   {% for category, message in get_flashed_messages(with_categories=true) %}
     <div class="flash {{ category }}">{{ message }}</div>
@@ -74,12 +74,12 @@
       </div>
       <div>
         <div class="label">Next scheduled sync</div>
-        <div class="value">{% if next_run %}{{ next_run|when }}{% else %}<span class="muted">Connect both accounts</span>{% endif %}</div>
+        <div class="value">{% if next_run %}{{ next_run|when }}{% else %}<span class="muted">Connect Garmin and a destination</span>{% endif %}</div>
       </div>
     </div>
     {% if last_run %}<p class="muted">{{ last_run.message }}</p>{% endif %}
     <form method="post" action="{{ url_for('sync_now') }}">
-      <button class="primary" {% if not (garmin_connected and zwift_email) %}disabled{% endif %}>Sync now</button>
+      <button class="primary" {% if not (garmin_connected and (zwift_email or dreeve_url)) %}disabled{% endif %}>Sync now</button>
     </form>
   </section>
 
@@ -114,6 +114,27 @@
           <div class="row"><input name="password" type="password" placeholder="Password" autocomplete="current-password" required><button class="primary">Connect</button></div>
         </form>
         <p class="muted">Saved in the container's data volume so it can log back in by itself.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Dreeve <span class="status {{ 'ok' if dreeve_url else 'error' }}">{{ "Connected" if dreeve_url else "Not connected" }}</span></h2>
+      {% if dreeve_url %}
+        <p class="muted">{{ dreeve_url }} · {{ dreeve_unit }}</p>
+        <form method="post" action="{{ url_for('dreeve_disconnect') }}"><button>Disconnect</button></form>
+      {% else %}
+        <form method="post" action="{{ url_for('dreeve_login') }}">
+          <div class="row" style="margin-bottom:8px"><input name="url" type="url" placeholder="https://dreeve.example.com" required></div>
+          <div class="row" style="margin-bottom:8px"><input name="token" type="password" placeholder="API key" autocomplete="off" required></div>
+          <div class="row">
+            <select name="unit" title="Must match Dreeve's Appearance setting">
+              <option value="kg">kg (Metric)</option>
+              <option value="lb">lb (Imperial)</option>
+            </select>
+            <button class="primary">Connect</button>
+          </div>
+        </form>
+        <p class="muted">Choose the same unit as Dreeve's Appearance setting. To change it later, disconnect and reconnect. The API key is saved in the container's data volume.</p>
       {% endif %}
     </section>
   </div>

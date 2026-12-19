@@ -35,11 +35,17 @@ class JsonFile:
         self.save(value)
         return value
 
+    def remove(self, *keys: str) -> None:
+        value = self.load()
+        for key in keys:
+            value.pop(key, None)
+        self.save(value)
+
 
 class Store:
     """Everything the app persists.
 
-    - ``secrets.json``: Zwift email, password and tokens.
+    - ``secrets.json``: Zwift email, password and tokens; Dreeve URL, API key and unit.
     - ``state.json``: settings, last sync status and history (no credentials).
     - ``garmin/``: Garmin login tokens, managed by the garminconnect library.
     """

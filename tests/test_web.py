@@ -1,13 +1,18 @@
 import pytest
 
-from scale2zwift.sync import Syncer
-from scale2zwift.web import create_app
+from weightsync.sync import Syncer
+from weightsync.web import create_app
 
 
 @pytest.fixture
-def app(store, garmin, monkeypatch):
+def syncer(store, garmin):
+    return Syncer(store, garmin)
+
+
+@pytest.fixture
+def app(store, garmin, syncer, monkeypatch):
     monkeypatch.setenv("UI_PASSWORD", "secret")
-    return create_app(store, garmin, Syncer(store, garmin))
+    return create_app(store, garmin, syncer)
 
 
 AUTH = {"Authorization": "Basic YWRtaW46c2VjcmV0"}  # admin:secret
@@ -22,7 +27,7 @@ def test_requires_password(app):
 
 def test_page_renders_disconnected(app):
     html = app.test_client().get("/", headers=AUTH).get_data(as_text=True)
-    assert "Not connected" in html and "Connect both accounts" in html
+    assert "Not connected" in html and "Connect Garmin and a destination" in html
 
 
 def test_cross_site_post_blocked(app):
@@ -44,3 +49,37 @@ def test_settings_validation(app, store):
 def test_secrets_file_is_private(store):
     store.secrets.save({"zwift_password": "x"})
     assert (store.secrets.path.stat().st_mode & 0o777) == 0o600
+
+
+class FakeDreeve:
+    def __init__(self, url, token, unit="kg"):
+        pass
+
+    def check(self):
+        pass
+
+
+def test_dreeve_connect_and_disconnect_keep_zwift_login(app, store, syncer):
+    syncer.dreeve_factory = FakeDreeve
+    store.secrets.save({"zwift_email": "rider@example.com", "zwift_password": "x"})
+    c = app.test_client()
+
+    r = c.post("/dreeve/login", data={"url": "https://dreeve.example.com/", "token": "t", "unit": "lb"}, headers=AUTH)
+    assert r.status_code == 302
+    saved = store.secrets.load()
+    assert saved["dreeve_url"] == "https://dreeve.example.com"
+    assert saved["dreeve_unit"] == "lb" and saved["zwift_email"] == "rider@example.com"
+
+    c.post("/dreeve/disconnect", headers=AUTH)
+    saved = store.secrets.load()
+    assert "dreeve_token" not in saved and saved["zwift_email"] == "rider@example.com"
+
+    c.post("/dreeve/login", data={"url": "https://dreeve.example.com", "token": "t"}, headers=AUTH)
+    c.post("/zwift/disconnect", headers=AUTH)
+    saved = store.secrets.load()
+    assert "zwift_email" not in saved and saved["dreeve_token"] == "t"
+
+
+def test_dreeve_rejects_bad_url(app, store):
+    app.test_client().post("/dreeve/login", data={"url": "ftp://x", "token": "t"}, headers=AUTH)
+    assert "dreeve_url" not in store.secrets.load()

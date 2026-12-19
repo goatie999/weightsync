@@ -1,7 +1,7 @@
 import pytest
 
-from scale2zwift.garmin import GarminAccount
-from scale2zwift.store import Store
+from weightsync.garmin import GarminAccount
+from weightsync.store import Store
 
 
 @pytest.fixture

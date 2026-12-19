@@ -1,4 +1,4 @@
-"""Entry point: ``python -m scale2zwift``."""
+"""Entry point: ``python -m weightsync``."""
 from __future__ import annotations
 
 import logging
@@ -18,7 +18,7 @@ def main() -> None:
         level=os.environ.get("LOG_LEVEL", "INFO"),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    log = logging.getLogger("scale2zwift")
+    log = logging.getLogger("weightsync")
 
     store = Store(Path(os.environ.get("DATA_DIR", "/data")))
     garmin = GarminAccount(store.garmin_dir)

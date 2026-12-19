@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, flash, redirect, render_template, request, url_for
 from markupsafe import Markup
 
+from .dreeve import GRAMS_PER_UNIT, DreeveAuthError, DreeveError
 from .garmin import GarminAccount
 from .store import Store
 from .sync import Syncer
@@ -50,7 +51,7 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
                 and hmac.compare_digest(auth.password or "", ui_password)
             ):
                 return Response(
-                    "Login required", 401, {"WWW-Authenticate": 'Basic realm="scale2zwift"'}
+                    "Login required", 401, {"WWW-Authenticate": 'Basic realm="weightsync"'}
                 )
         if request.method == "POST":
             # Reject form posts made by other websites.
@@ -64,18 +65,24 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
     @app.get("/")
     def index():
         state = store.state.load()
-        zwift_email = store.secrets.load().get("zwift_email")
+        saved = store.secrets.load()
+        zwift_email = saved.get("zwift_email")
+        dreeve_url = saved.get("dreeve_url")
         return render_template(
             "index.html",
             garmin_connected=garmin.connected,
             garmin_email=state.get("garmin_email"),
             mfa_pending=garmin.mfa_pending,
             zwift_email=zwift_email,
+            dreeve_url=dreeve_url,
+            dreeve_unit=saved.get("dreeve_unit", "kg"),
             latest=state.get("latest_weigh_in"),
             last_run=state.get("last_run"),
             history=state.get("history", []),
             interval_hours=syncer.interval_hours,
-            next_run=syncer.next_run().isoformat() if garmin.connected and zwift_email else None,
+            next_run=syncer.next_run().isoformat()
+            if garmin.connected and (zwift_email or dreeve_url)
+            else None,
         )
 
     @app.post("/garmin/login")
@@ -128,8 +135,9 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
         except (ZwiftError, OSError) as exc:
             flash(f"Could not connect to Zwift: {exc}", "error")
             return redirect(url_for("index"))
-        store.secrets.save(
-            {"zwift_email": email, "zwift_password": password, "zwift_tokens": client.tokens}
+        # update(), not save(): don't wipe the Dreeve settings stored in the same file.
+        store.secrets.update(
+            zwift_email=email, zwift_password=password, zwift_tokens=client.tokens
         )
         flash("Zwift connected.", "ok")
         syncer.run_soon()
@@ -137,8 +145,40 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
 
     @app.post("/zwift/disconnect")
     def zwift_disconnect():
-        store.secrets.save({})
+        store.secrets.remove("zwift_email", "zwift_password", "zwift_tokens")
         flash("Zwift disconnected and its saved login removed.", "ok")
+        return redirect(url_for("index"))
+
+    @app.post("/dreeve/login")
+    def dreeve_login():
+        url = request.form.get("url", "").strip().rstrip("/")
+        token = request.form.get("token", "").strip()
+        unit = request.form.get("unit", "kg")
+        if unit not in GRAMS_PER_UNIT:
+            unit = "kg"
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            flash("Dreeve URL must start with http:// or https://", "error")
+            return redirect(url_for("index"))
+        try:
+            syncer.dreeve_factory(url, token, unit=unit).check()
+        except DreeveAuthError:
+            flash("Dreeve rejected that API key.", "error")
+            return redirect(url_for("index"))
+        except DreeveError as exc:
+            flash(f"Could not connect to Dreeve: {exc}", "error")
+            return redirect(url_for("index"))
+        store.secrets.update(dreeve_url=url, dreeve_token=token, dreeve_unit=unit)
+        flash("Dreeve connected.", "ok")
+        syncer.run_soon()
+        return redirect(url_for("index"))
+
+    @app.post("/dreeve/disconnect")
+    def dreeve_disconnect():
+        store.secrets.remove("dreeve_url", "dreeve_token", "dreeve_unit")
+        # Reconnecting later pushes the latest weigh-in again.
+        store.state.update(dreeve_synced_sample_pk=None)
+        flash("Dreeve disconnected and its saved key removed.", "ok")
         return redirect(url_for("index"))
 
     @app.post("/settings")

@@ -4,7 +4,7 @@ import time
 import pytest
 import responses
 
-from scale2zwift.zwift import PROFILE_URL, TOKEN_URL, WRITE_URL, ZwiftAuthError, ZwiftClient, ZwiftError
+from weightsync.zwift import PROFILE_URL, TOKEN_URL, WRITE_URL, ZwiftAuthError, ZwiftClient, ZwiftError
 
 PROFILE = {"id": 123, "firstName": "Test", "weight": 75000, "height": 1800}
 TOKENS = {"access_token": "a1", "refresh_token": "r1", "expires_in": 300}

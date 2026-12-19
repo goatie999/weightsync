@@ -1,14 +1,18 @@
 services:
-  scale2zwift:
-    image: ghcr.io/atombrake/scale2zwift:latest
-    # To build from source instead: replace the line above with `build: .`
-    container_name: scale2zwift
+  weightsync:
+    # `docker compose up -d --build` builds this image from the Dockerfile in this
+    # directory and tags it with the name below. `docker compose pull` instead
+    # fetches the image built by this repo's CI (needs `docker login ghcr.io`
+    # if the package is private).
+    build: .
+    image: ghcr.io/goatie999/weightsync:latest
+    container_name: weightsync
     restart: unless-stopped
     ports:
       - "8080:8080"
     env_file: .env
     volumes:
-      - scale2zwift-data:/data
+      - weightsync-data:/data
 
 volumes:
-  scale2zwift-data:
+  weightsync-data:

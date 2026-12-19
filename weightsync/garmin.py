@@ -29,6 +29,7 @@ class WeighIn:
     grams: int
     timestamp: datetime
     source: str
+    date: str | None = None  # Garmin's calendar date (YYYY-MM-DD) for the weigh-in
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -36,25 +37,27 @@ class WeighIn:
             "grams": self.grams,
             "timestamp": self.timestamp.isoformat(),
             "source": self.source,
+            "date": self.date,
         }
 
 
 def latest_weigh_in(response: dict[str, Any]) -> WeighIn | None:
     """Pick the most recent weigh-in from a /weight/range response."""
     metrics = [
-        m
+        (summary.get("summaryDate"), m)
         for summary in response.get("dailyWeightSummaries") or []
         for m in summary.get("allWeightMetrics") or []
         if m.get("weight") and m.get("timestampGMT")
     ]
     if not metrics:
         return None
-    m = max(metrics, key=lambda m: m["timestampGMT"])
+    summary_date, m = max(metrics, key=lambda pair: pair[1]["timestampGMT"])
     return WeighIn(
         sample_pk=m["samplePk"],
         grams=round(m["weight"]),
         timestamp=datetime.fromtimestamp(m["timestampGMT"] / 1000, tz=timezone.utc),
         source=m.get("sourceType") or "UNKNOWN",
+        date=m.get("calendarDate") or summary_date,
     )
 
 
