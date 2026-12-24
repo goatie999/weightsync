@@ -1,4 +1,4 @@
-from weightsync.garmin import latest_weigh_in
+from weightsync.garmin import weigh_ins
 
 # Shape of Garmin's /weight-service/weight/range response (made-up values).
 RESPONSE = {
@@ -20,19 +20,18 @@ RESPONSE = {
 }
 
 
-def test_latest_weigh_in_picks_most_recent():
-    w = latest_weigh_in(RESPONSE)
-    assert (w.sample_pk, w.grams, w.source) == (2, 80123, "INDEX_SCALE")
-    assert w.timestamp.isoformat() == "2026-01-02T08:00:00+00:00"
-    assert w.date == "2026-01-02"
+def test_weigh_ins_are_oldest_first_and_skip_empty_entries():
+    got = weigh_ins(RESPONSE)
+    assert [(m.ref, m.grams, m.source) for m in got] == [("1", 81000, "garmin"), ("2", 80123, "garmin")]
+    assert got[-1].timestamp.isoformat() == "2026-01-02T08:00:00+00:00"
 
 
 def test_calendar_date_preferred_over_summary_date():
     response = {"dailyWeightSummaries": [{"summaryDate": "2026-01-02", "allWeightMetrics": [
         {"samplePk": 3, "weight": 70000, "timestampGMT": 1767340800000, "calendarDate": "2026-01-03"}]}]}
-    assert latest_weigh_in(response).date == "2026-01-03"
+    assert weigh_ins(response)[0].on == "2026-01-03"
+    assert weigh_ins(RESPONSE)[-1].on == "2026-01-02"  # falls back to summaryDate
 
 
-def test_latest_weigh_in_empty():
-    assert latest_weigh_in({}) is None
-    assert latest_weigh_in({"dailyWeightSummaries": []}) is None
+def test_weigh_ins_empty():
+    assert weigh_ins({}) == [] and weigh_ins({"dailyWeightSummaries": []}) == []

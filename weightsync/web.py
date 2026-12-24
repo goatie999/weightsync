@@ -12,6 +12,7 @@ from flask import Flask, Response, flash, redirect, render_template, request, ur
 from markupsafe import Markup
 
 from .dreeve import GRAMS_PER_UNIT, DreeveAuthError, DreeveError
+from .eufy import EufyAuthError, EufyError
 from .garmin import GarminAccount
 from .store import Store
 from .sync import Syncer
@@ -66,23 +67,22 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
     def index():
         state = store.state.load()
         saved = store.secrets.load()
-        zwift_email = saved.get("zwift_email")
-        dreeve_url = saved.get("dreeve_url")
+        ready = syncer.ready()
         return render_template(
             "index.html",
             garmin_connected=garmin.connected,
             garmin_email=state.get("garmin_email"),
             mfa_pending=garmin.mfa_pending,
-            zwift_email=zwift_email,
-            dreeve_url=dreeve_url,
+            zwift_email=saved.get("zwift_email"),
+            eufy_email=saved.get("eufy_email"),
+            dreeve_url=saved.get("dreeve_url"),
             dreeve_unit=saved.get("dreeve_unit", "kg"),
             latest=state.get("latest_weigh_in"),
             last_run=state.get("last_run"),
             history=state.get("history", []),
             interval_hours=syncer.interval_hours,
-            next_run=syncer.next_run().isoformat()
-            if garmin.connected and (zwift_email or dreeve_url)
-            else None,
+            ready=ready,
+            next_run=syncer.next_run().isoformat() if ready else None,
         )
 
     @app.post("/garmin/login")
@@ -117,7 +117,8 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
     @app.post("/garmin/disconnect")
     def garmin_disconnect():
         garmin.disconnect()
-        store.state.update(garmin_email=None, latest_weigh_in=None)
+        store.state.update(garmin_email=None)
+        syncer.forget_sink("garmin")
         flash("Garmin disconnected and its saved login removed.", "ok")
         return redirect(url_for("index"))
 
@@ -135,10 +136,8 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
         except (ZwiftError, OSError) as exc:
             flash(f"Could not connect to Zwift: {exc}", "error")
             return redirect(url_for("index"))
-        # update(), not save(): don't wipe the Dreeve settings stored in the same file.
-        store.secrets.update(
-            zwift_email=email, zwift_password=password, zwift_tokens=client.tokens
-        )
+        # update(), not save(): don't wipe the Eufy and Dreeve settings stored in the same file.
+        store.secrets.update(zwift_email=email, zwift_password=password, zwift_tokens=client.tokens)
         flash("Zwift connected.", "ok")
         syncer.run_soon()
         return redirect(url_for("index"))
@@ -146,7 +145,32 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
     @app.post("/zwift/disconnect")
     def zwift_disconnect():
         store.secrets.remove("zwift_email", "zwift_password", "zwift_tokens")
+        syncer.forget_sink("zwift")
         flash("Zwift disconnected and its saved login removed.", "ok")
+        return redirect(url_for("index"))
+
+    @app.post("/eufy/login")
+    def eufy_login():
+        email = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+        client = syncer.eufy_factory(email, password)
+        try:
+            client.login()
+        except EufyAuthError:
+            flash("Eufy rejected that email or password.", "error")
+            return redirect(url_for("index"))
+        except (EufyError, OSError) as exc:
+            flash(f"Could not connect to Eufy: {exc}", "error")
+            return redirect(url_for("index"))
+        store.secrets.update(eufy_email=email, eufy_password=password, eufy_tokens=client.tokens)
+        flash("Eufy connected.", "ok")
+        syncer.run_soon()
+        return redirect(url_for("index"))
+
+    @app.post("/eufy/disconnect")
+    def eufy_disconnect():
+        store.secrets.remove("eufy_email", "eufy_password", "eufy_tokens")
+        flash("Eufy disconnected and its saved login removed.", "ok")
         return redirect(url_for("index"))
 
     @app.post("/dreeve/login")
@@ -176,8 +200,8 @@ def create_app(store: Store, garmin: GarminAccount, syncer: Syncer) -> Flask:
     @app.post("/dreeve/disconnect")
     def dreeve_disconnect():
         store.secrets.remove("dreeve_url", "dreeve_token", "dreeve_unit")
-        # Reconnecting later pushes the latest weigh-in again.
-        store.state.update(dreeve_synced_sample_pk=None)
+        # Reconnecting later sends the latest weigh-in again.
+        syncer.forget_sink("dreeve")
         flash("Dreeve disconnected and its saved key removed.", "ok")
         return redirect(url_for("index"))
 

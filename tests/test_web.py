@@ -27,7 +27,7 @@ def test_requires_password(app):
 
 def test_page_renders_disconnected(app):
     html = app.test_client().get("/", headers=AUTH).get_data(as_text=True)
-    assert "Not connected" in html and "Connect Garmin and a destination" in html
+    assert "Not connected" in html and "Connect a weight source" in html
 
 
 def test_cross_site_post_blocked(app):
@@ -83,3 +83,9 @@ def test_dreeve_connect_and_disconnect_keep_zwift_login(app, store, syncer):
 def test_dreeve_rejects_bad_url(app, store):
     app.test_client().post("/dreeve/login", data={"url": "ftp://x", "token": "t"}, headers=AUTH)
     assert "dreeve_url" not in store.secrets.load()
+
+
+def test_eufy_disconnect_keeps_the_other_logins(app, store):
+    store.secrets.save({"zwift_email": "z", "zwift_password": "x", "eufy_email": "e", "eufy_password": "y", "eufy_tokens": {}})
+    app.test_client().post("/eufy/disconnect", headers=AUTH)
+    assert store.secrets.load() == {"zwift_email": "z", "zwift_password": "x"}

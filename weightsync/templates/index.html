@@ -50,7 +50,7 @@
 <body>
 <main>
   <h1>weightsync</h1>
-  <p class="sub">Copies weigh-ins from your Garmin scale to your Zwift profile and Dreeve.</p>
+  <p class="sub">Copies weigh-ins between your Eufy scale, Garmin Connect, Zwift and Dreeve.</p>
 
   {% for category, message in get_flashed_messages(with_categories=true) %}
     <div class="flash {{ category }}">{{ message }}</div>
@@ -59,9 +59,9 @@
   <section class="card">
     <div class="grid">
       <div>
-        <div class="label">Latest Garmin weigh-in</div>
+        <div class="label">Latest weigh-in</div>
         <div class="value">{{ latest.grams|weight if latest else "–" }}</div>
-        {% if latest %}<div class="muted">{{ latest.timestamp|when }} · {{ latest.source|replace("_", " ")|lower }}</div>{% endif %}
+        {% if latest %}<div class="muted">{{ latest.timestamp|when }} · {{ latest.source|capitalize }}</div>{% endif %}
       </div>
       <div>
         <div class="label">Last sync</div>
@@ -74,16 +74,30 @@
       </div>
       <div>
         <div class="label">Next scheduled sync</div>
-        <div class="value">{% if next_run %}{{ next_run|when }}{% else %}<span class="muted">Connect Garmin and a destination</span>{% endif %}</div>
+        <div class="value">{% if next_run %}{{ next_run|when }}{% else %}<span class="muted">Connect a weight source and a destination</span>{% endif %}</div>
       </div>
     </div>
     {% if last_run %}<p class="muted">{{ last_run.message }}</p>{% endif %}
     <form method="post" action="{{ url_for('sync_now') }}">
-      <button class="primary" {% if not (garmin_connected and (zwift_email or dreeve_url)) %}disabled{% endif %}>Sync now</button>
+      <button class="primary" {% if not ready %}disabled{% endif %}>Sync now</button>
     </form>
   </section>
 
   <div class="grid accounts">
+    <section class="card">
+      <h2>Eufy Life <span class="status {{ 'ok' if eufy_email else 'error' }}">{{ "Connected" if eufy_email else "Not connected" }}</span></h2>
+      {% if eufy_email %}
+        <p class="muted">{{ eufy_email }} · source</p>
+        <form method="post" action="{{ url_for('eufy_disconnect') }}"><button>Disconnect</button></form>
+      {% else %}
+        <form method="post" action="{{ url_for('eufy_login') }}">
+          <div class="row" style="margin-bottom:8px"><input name="email" type="email" placeholder="Email" autocomplete="username" required></div>
+          <div class="row"><input name="password" type="password" placeholder="Password" autocomplete="current-password" required><button class="primary">Connect</button></div>
+        </form>
+        <p class="muted">Use your Eufy Life email login. Saved in the container's data volume so it can log back in by itself.</p>
+      {% endif %}
+    </section>
+
     <section class="card">
       <h2>Garmin Connect <span class="status {{ 'ok' if garmin_connected else 'error' }}">{{ "Connected" if garmin_connected else "Not connected" }}</span></h2>
       {% if mfa_pending %}
@@ -92,7 +106,7 @@
           <button class="primary">Verify</button>
         </form>
       {% elif garmin_connected %}
-        <p class="muted">{{ garmin_email or "" }}</p>
+        <p class="muted">{{ garmin_email or "" }} · source and destination</p>
         <form method="post" action="{{ url_for('garmin_disconnect') }}"><button>Disconnect</button></form>
       {% else %}
         <form method="post" action="{{ url_for('garmin_login') }}">
@@ -106,7 +120,7 @@
     <section class="card">
       <h2>Zwift <span class="status {{ 'ok' if zwift_email else 'error' }}">{{ "Connected" if zwift_email else "Not connected" }}</span></h2>
       {% if zwift_email %}
-        <p class="muted">{{ zwift_email }}</p>
+        <p class="muted">{{ zwift_email }} · destination</p>
         <form method="post" action="{{ url_for('zwift_disconnect') }}"><button>Disconnect</button></form>
       {% else %}
         <form method="post" action="{{ url_for('zwift_login') }}">
@@ -120,7 +134,7 @@
     <section class="card">
       <h2>Dreeve <span class="status {{ 'ok' if dreeve_url else 'error' }}">{{ "Connected" if dreeve_url else "Not connected" }}</span></h2>
       {% if dreeve_url %}
-        <p class="muted">{{ dreeve_url }} · {{ dreeve_unit }}</p>
+        <p class="muted">{{ dreeve_url }} · {{ dreeve_unit }} · destination</p>
         <form method="post" action="{{ url_for('dreeve_disconnect') }}"><button>Disconnect</button></form>
       {% else %}
         <form method="post" action="{{ url_for('dreeve_login') }}">

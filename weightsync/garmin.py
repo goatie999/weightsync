@@ -1,19 +1,22 @@
 """Garmin Connect access via the garminconnect library.
 
-Only Garmin's login tokens are saved (in the data directory). Your Garmin
-password is used once to log in and is never stored.
+Only Garmin's login tokens are saved (in the data directory). Your Garmin password is
+used once to log in and is never stored.
+
+Garmin is both a weight *source* (``fetch_recent``) and a *destination* (``add_weight``).
 """
 from __future__ import annotations
 
 import shutil
 import threading
 import time
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from garminconnect import Garmin, GarminConnectAuthenticationError
+
+from .measurement import Measurement
 
 LOOKBACK_DAYS = 30
 MFA_TIMEOUT = 600
@@ -23,42 +26,21 @@ class GarminNotConnected(Exception):
     pass
 
 
-@dataclass
-class WeighIn:
-    sample_pk: int
-    grams: int
-    timestamp: datetime
-    source: str
-    date: str | None = None  # Garmin's calendar date (YYYY-MM-DD) for the weigh-in
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "sample_pk": self.sample_pk,
-            "grams": self.grams,
-            "timestamp": self.timestamp.isoformat(),
-            "source": self.source,
-            "date": self.date,
-        }
-
-
-def latest_weigh_in(response: dict[str, Any]) -> WeighIn | None:
-    """Pick the most recent weigh-in from a /weight/range response."""
-    metrics = [
-        (summary.get("summaryDate"), m)
+def weigh_ins(response: dict[str, Any]) -> list[Measurement]:
+    """All weigh-ins in a /weight/range response, oldest first."""
+    out = [
+        Measurement(
+            grams=round(m["weight"]),
+            timestamp=datetime.fromtimestamp(m["timestampGMT"] / 1000, tz=timezone.utc),
+            source="garmin",
+            ref=str(m.get("samplePk", "")),
+            date=m.get("calendarDate") or summary.get("summaryDate"),
+        )
         for summary in response.get("dailyWeightSummaries") or []
         for m in summary.get("allWeightMetrics") or []
         if m.get("weight") and m.get("timestampGMT")
     ]
-    if not metrics:
-        return None
-    summary_date, m = max(metrics, key=lambda pair: pair[1]["timestampGMT"])
-    return WeighIn(
-        sample_pk=m["samplePk"],
-        grams=round(m["weight"]),
-        timestamp=datetime.fromtimestamp(m["timestampGMT"] / 1000, tz=timezone.utc),
-        source=m.get("sourceType") or "UNKNOWN",
-        date=m.get("calendarDate") or summary_date,
-    )
+    return sorted(out, key=lambda m: m.timestamp)
 
 
 class GarminAccount:
@@ -105,7 +87,7 @@ class GarminAccount:
         self._pending = None
         shutil.rmtree(self.token_dir, ignore_errors=True)
 
-    def fetch_latest(self) -> WeighIn | None:
+    def _client(self) -> Garmin:
         if not self.connected:
             raise GarminNotConnected("Garmin is not connected")
         garmin = Garmin()
@@ -114,6 +96,24 @@ class GarminAccount:
             garmin.login(tokenstore=str(self.token_dir))
         except GarminConnectAuthenticationError as exc:
             raise GarminNotConnected(f"Garmin login expired, please reconnect ({exc})") from exc
+        return garmin
+
+    def fetch_recent(self) -> list[Measurement]:
+        garmin = self._client()
         today = datetime.now(timezone.utc).date()
         start = today - timedelta(days=LOOKBACK_DAYS)
-        return latest_weigh_in(garmin.get_weigh_ins(start.isoformat(), today.isoformat()))
+        return weigh_ins(garmin.get_weigh_ins(start.isoformat(), today.isoformat()))
+
+    def add_weight(self, m: Measurement) -> None:
+        """Record a weigh-in in Garmin Connect (shows as a manual entry).
+
+        VERIFY against garminconnect 0.3.x: ``add_weigh_in(weight, unitKey, timestamp)``.
+        The timestamp is a naive local-time ISO string, so set TZ in the container or
+        Garmin will show the wrong local time.
+        """
+        garmin = self._client()
+        garmin.add_weigh_in(
+            weight=round(m.kg, 2),
+            unitKey="kg",
+            timestamp=m.local.strftime("%Y-%m-%dT%H:%M:%S"),
+        )

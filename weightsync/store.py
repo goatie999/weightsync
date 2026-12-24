@@ -45,8 +45,8 @@ class JsonFile:
 class Store:
     """Everything the app persists.
 
-    - ``secrets.json``: Zwift email, password and tokens; Dreeve URL, API key and unit.
-    - ``state.json``: settings, last sync status and history (no credentials).
+    - ``secrets.json``: Zwift and Eufy email, password and tokens; Dreeve URL, API key and unit.
+    - ``state.json``: settings, sync ledger/outbox, last sync status and history (no credentials).
     - ``garmin/``: Garmin login tokens, managed by the garminconnect library.
     """
 
